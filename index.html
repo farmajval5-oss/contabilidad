@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contabilidad Farma Jval</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: libro contable serio y calmado. IDEA: el libro mayor de la farmacia.
+   COLOUR: verde farmacia profundo + blanco + acento menta. TYPE: Inter, cifras tabulares.
+   LAYOUT: barra lateral fija, cabecera con período y sucursal, tablas como libro. */
+:root{--bg:#f4f7f6;--panel:#fff;--ink:#14211d;--muted:#5d6f69;--line:#dbe5e1;--brand:#0f4a3c;--brand2:#13644f;--acc:#1f9d74;--accbg:#e3f4ed;--warn:#b26a00;--warnbg:#fff4e0;--bad:#b3261e;--badbg:#fdecea;--r:10px}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+.num,td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* Login */
+#login{min-height:100%;display:grid;place-items:center;padding:24px;background:linear-gradient(160deg,var(--brand) 0%,#0a2f26 100%)}
+.lcard{background:#fff;border-radius:16px;padding:36px 32px;width:100%;max-width:400px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.lcard h1{margin:0 0 4px;font-size:24px;color:var(--brand)}
+.lcard p{margin:0 0 22px;color:var(--muted)}
+.cross{width:44px;height:44px;margin-bottom:14px}
+
+/* Shell */
+#app{display:none;min-height:100%}
+#app.on{display:grid;grid-template-columns:232px minmax(0,1fr)}
+nav{background:var(--brand);color:#d7ece4;padding:18px 12px;position:sticky;top:0;height:100vh;overflow:auto}
+nav .marca{display:flex;gap:10px;align-items:center;padding:4px 8px 18px;color:#fff;font-weight:700;font-size:16px}
+nav .marca small{display:block;font-weight:400;color:#a9cfc2;font-size:12px}
+nav a{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;color:inherit;text-decoration:none;font-weight:500}
+nav a:hover{background:rgba(255,255,255,.08)}
+nav a.on{background:#fff;color:var(--brand)}
+nav .grp{font-size:12px;color:#8fbcad;margin:14px 10px 4px}
+nav svg{width:18px;height:18px;flex:none}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:14px 24px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header h2{margin:0;font-size:20px}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+main{padding:22px 24px 60px;max-width:1320px}
+#menu{display:none}
+
+/* Elementos */
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 14px;cursor:pointer;font-weight:500;min-height:38px}
+.btn:hover{border-color:var(--acc)}
+.btn.p{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.p:hover{background:var(--brand2)}
+.btn.d{color:var(--bad);border-color:#f0c9c5}
+.btn.s{padding:4px 10px;min-height:30px;font-size:13px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+input,select,textarea{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#fff;min-height:38px;width:100%;font-size:15px}
+input:focus,select:focus,textarea:focus,.btn:focus-visible,nav a:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+input.n{text-align:right;font-variant-numeric:tabular-nums}
+label{display:block;font-size:13px;font-weight:500;color:var(--muted);margin-bottom:4px}
+.f{margin-bottom:12px}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:18px}
+.card h3{margin:0 0 12px;font-size:16px}
+.tool{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.tool .sp{flex:1}
+.tool input[type=search]{max-width:280px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:var(--panel)}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:12px;color:var(--muted);font-weight:600;background:#f8fbfa;position:sticky;top:0}
+tr:hover td{background:#fafdfc}
+tr.tot td{font-weight:700;background:#f1f7f4;border-top:2px solid var(--ink)}
+tr.sec td{font-weight:700;background:#f8fbfa}
+.tbl{border:1px solid var(--line);border-radius:var(--r);overflow:auto;max-height:70vh}
+.pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:600;background:var(--accbg);color:var(--brand2)}
+.pill.w{background:var(--warnbg);color:var(--warn)}
+.pill.b{background:var(--badbg);color:var(--bad)}
+.pill.g{background:#eef1f0;color:var(--muted)}
+.note{background:var(--accbg);border-left:3px solid var(--acc);padding:10px 12px;border-radius:6px;font-size:14px;margin:8px 0}
+.note.w{background:var(--warnbg);border-color:var(--warn)}
+.note.b{background:var(--badbg);border-color:var(--bad)}
+.muted{color:var(--muted)}
+.empty{padding:36px;text-align:center;color:var(--muted)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:16px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px}
+.kpi span{font-size:13px;color:var(--muted)}
+.kpi b{display:block;font-size:24px;font-variant-numeric:tabular-nums;margin-top:2px;white-space:nowrap}
+.kpi.main{background:var(--brand);color:#fff;border-color:var(--brand)}
+.kpi.main span{color:#b9dccf}
+.bars{display:flex;align-items:flex-end;gap:3px;height:180px;padding-top:10px}
+.bars div{flex:1;background:var(--acc);border-radius:3px 3px 0 0;min-height:2px;position:relative}
+.bars div:hover{background:var(--brand2)}
+.bars div.neg{background:var(--bad)}
+.dias{display:flex;gap:3px;font-size:10px;color:var(--muted)}
+.dias span{flex:1;text-align:center}
+.cols{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px;flex-wrap:wrap}
+.tabs button{border:0;background:none;padding:10px 14px;cursor:pointer;font-weight:600;color:var(--muted);border-bottom:2px solid transparent}
+.tabs button.on{color:var(--brand);border-color:var(--acc)}
+.sum{display:grid;grid-template-columns:auto auto;gap:4px 18px;justify-content:end;font-variant-numeric:tabular-nums;margin-top:8px}
+.sum b{text-align:right}
+.hint{font-size:12px;color:var(--muted);margin-top:3px}
+.hint.ok{color:var(--acc)}.hint.w{color:var(--warn)}.hint.b{color:var(--bad)}
+.chk{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink);font-weight:400}
+.chk input{width:18px;min-height:18px}
+
+/* Modal y avisos */
+#modal{position:fixed;inset:0;background:rgba(10,30,25,.45);display:none;align-items:flex-start;justify-content:center;padding:4vh 12px;z-index:20;overflow:auto}
+#modal.on{display:flex}
+.mbox{background:#fff;border-radius:14px;width:100%;max-width:860px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.mbox.sm{max-width:480px}
+.mhead{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--line)}
+.mhead h3{margin:0;font-size:18px}
+.mbody{padding:18px 20px}
+.mfoot{display:flex;gap:8px;justify-content:flex-end;padding:14px 20px;border-top:1px solid var(--line);flex-wrap:wrap}
+#toast{position:fixed;bottom:18px;right:18px;display:grid;gap:8px;z-index:30;max-width:min(420px,92vw)}
+#toast div{background:var(--ink);color:#fff;padding:12px 16px;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+#toast div.e{background:var(--bad)}
+
+@media(max-width:900px){
+  #app.on{grid-template-columns:1fr}
+  nav{position:fixed;left:0;top:0;width:250px;z-index:15;transform:translateX(-100%);transition:transform .2s}
+  nav.open{transform:none}
+  #menu{display:inline-flex}
+  .cols{grid-template-columns:1fr}
+  main{padding:16px 14px 60px}
+  header{padding:12px 14px}
+}
+@media(max-width:600px){
+  .g2,.g3,.g4{grid-template-columns:1fr}
+  table{font-size:13px}
+  .stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}
+  .stack td{display:flow-root;border:0;padding:3px 10px;padding-inline-start:8.5em;text-align:start}
+  .stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--muted);font-size:12px}
+  .stack td:empty{display:none}
+}
+@media print{nav,header .ctl,.tool,.btn{display:none!important}#app.on{display:block}main{max-width:none}}
+</style>
+</head>
+<body>
+
+<section id="login">
+  <div class="lcard">
+    <svg class="cross" viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="10" fill="#0f4a3c"/><path d="M17 9h10v8h8v10h-8v8H17v-8H9V17h8z" fill="#3fd09d"/></svg>
+    <h1>Contabilidad Farma Jval</h1>
+    <p id="lsub">Farmacia J&amp;V · Farmacia San Agustín</p>
+    <form id="fLogin">
+      <div class="f"><label for="lEmail">Correo</label><input id="lEmail" type="email" autocomplete="username" required></div>
+      <div class="f"><label for="lPass">Contraseña</label><input id="lPass" type="password" autocomplete="current-password" required></div>
+      <button class="btn p" style="width:100%" type="submit">Entrar</button>
+      <p style="margin:14px 0 0;text-align:center"><a href="#" id="lOlvido">Olvidé mi contraseña</a></p>
+    </form>
+    <form id="fNueva" style="display:none">
+      <div class="note">Cree su contraseña para entrar a la plataforma.</div>
+      <div class="f"><label for="nPass">Nueva contraseña (mínimo 10 caracteres)</label><input id="nPass" type="password" autocomplete="new-password" minlength="10" required></div>
+      <div class="f"><label for="nPass2">Repita la contraseña</label><input id="nPass2" type="password" autocomplete="new-password" minlength="10" required></div>
+      <button class="btn p" style="width:100%" type="submit">Guardar contraseña</button>
+    </form>
+    <div id="lMsg" class="hint" style="margin-top:12px"></div>
+  </div>
+</section>
+
+<div id="app">
+  <nav id="nav">
+    <div class="marca"><svg viewBox="0 0 44 44" width="30" height="30" aria-hidden="true"><rect width="44" height="44" rx="10" fill="#fff"/><path d="M17 9h10v8h8v10h-8v8H17v-8H9V17h8z" fill="#1f9d74"/></svg><div>Farma Jval<small>Sistema contable</small></div></div>
+    <a href="#panel" data-v="panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/></svg>Panel</a>
+    <div class="grp">Operaciones</div>
+    <a href="#compras" data-v="compras"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0"/></svg>Compras y gastos</a>
+    <a href="#cxp" data-v="cxp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>Cuentas por pagar</a>
+    <a href="#ventas" data-v="ventas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>Ventas</a>
+    <a href="#bancos" data-v="bancos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M3 10h18M5 6l7-3 7 3M4 10v11M20 10v11M8 14v3M12 14v3M16 14v3"/></svg>Bancos y caja</a>
+    <a href="#terceros" data-v="terceros"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>Suplidores y clientes</a>
+    <div class="grp">Contabilidad</div>
+    <a href="#asientos" data-v="asientos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15zM20 17v5H6.5"/></svg>Asientos</a>
+    <a href="#reportes" data-v="reportes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>Estados financieros</a>
+    <a href="#impuestos" data-v="impuestos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h8"/></svg>Impuestos DGII</a>
+    <a href="#catalogo" data-v="catalogo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Catálogo de cuentas</a>
+    <a href="#config" data-v="config" id="navConfig"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.82 1.17V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 7.4 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.6 14H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 7.4a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 3.6V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 2.82 1.17l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.4 9H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Configuración</a>
+    <div class="grp" id="quien"></div>
+    <a href="#" id="salir"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Salir</a>
+  </nav>
+  <div>
+    <header>
+      <div class="ctl"><button class="btn" id="menu" aria-label="Menú">☰</button><h2 id="titulo">Panel</h2></div>
+      <div class="ctl">
+        <select id="selSuc" aria-label="Sucursal" style="width:auto"></select>
+        <select id="selMes" aria-label="Mes" style="width:auto"></select>
+        <input id="selAnio" type="number" aria-label="Año" style="width:96px" min="2020" max="2100">
+      </div>
+    </header>
+    <main id="vista"><div class="empty">Cargando…</div></main>
+  </div>
+</div>
+
+<div id="modal" role="dialog" aria-modal="true"></div>
+<div id="toast" aria-live="polite"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<script src="app.js"></script>
+</body>
+</html>
