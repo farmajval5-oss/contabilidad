@@ -84,7 +84,7 @@ function cedulaValida(c) { // algoritmo de la JCE (Luhn)
 const docValido = d => d.length === 9 ? rncValido(d) : d.length === 11 ? cedulaValida(d) : false;
 const TIPOS_606 = { 1: 'Gastos de personal', 2: 'Gastos por trabajos, suministros y servicios', 3: 'Arrendamientos', 4: 'Gastos de activos fijos', 5: 'Gastos de representación', 6: 'Otras deducciones admitidas', 7: 'Gastos financieros', 8: 'Gastos extraordinarios', 9: 'Compras y gastos que forman parte del costo de venta', 10: 'Adquisiciones de activos', 11: 'Gastos de seguros' };
 const FORMAS_PAGO = { 1: 'Efectivo', 2: 'Cheque / transferencia / depósito', 3: 'Tarjeta crédito/débito', 4: 'Compra a crédito', 5: 'Permuta', 6: 'Nota de crédito', 7: 'Mixto' };
-const RET_ISR = { 1: 'Alquileres', 2: 'Honorarios por servicios', 3: 'Otras rentas', 4: 'Otras rentas presuntas (2%)', 5: 'Intereses a personas jurídicas', 6: 'Intereses a personas físicas', 7: 'Proveedores del Estado', 8: 'Juegos telefónicos' };
+const RET_ISR = { 1: 'Alquileres', 2: 'Honorarios por servicios', 3: 'Otras rentas', 4: 'Otras rentas presuntas (2%)', 5: 'Intereses a personas jurídicas', 6: 'Intereses a personas físicas', 7: 'Proveedores del Estado', 8: 'Juegos telefónicos', 9: 'Subsector ganadería de carne bovina' };
 const TIPO_INGRESO = { 1: 'Ingresos por operaciones', 2: 'Ingresos financieros', 3: 'Ingresos extraordinarios', 4: 'Arrendamientos', 5: 'Venta de activo depreciable', 6: 'Otros ingresos' };
 const opts = (o, sel) => Object.entries(o).map(([k, v]) => `<option value="${k}" ${String(sel) === k ? 'selected' : ''}>${k} — ${esc(v)}</option>`).join('');
 
