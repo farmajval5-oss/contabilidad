@@ -20,7 +20,11 @@ const ini = () => `${S.anio}-${pad(S.mes)}-01`;
 const fin = () => { const d = new Date(S.anio, S.mes, 0); return `${S.anio}-${pad(S.mes)}-${pad(d.getDate())}`; };
 const ITBIS = 0.18;
 
-const S = { yo: null, anio: 0, mes: 0, suc: null, cuentas: [], sucursales: [], bancos: [], suplidores: [], clientes: [], pred: {}, empresa: {} };
+const S = { yo: null, anio: 0, mes: 0, suc: null, cuentas: [], sucursales: [], bancos: [], suplidores: [], clientes: [], pred: {}, empresa: {}, tasas: [], cambio: [] };
+// Tasa vigente a una fecha (tabla tasas, Ley 30-26 incluida)
+const tasa = (clave, fecha) => { const f = fecha || hoy(); const t = S.tasas.filter(x => x.clave === clave && x.desde <= f).sort((a, b) => b.desde < a.desde ? -1 : 1)[0]; return t ? +t.tasa : 0; };
+const tasaCambio = (mon, fecha) => { if (!mon || mon === 'DOP') return 1; const f = fecha || hoy(); const t = S.cambio.filter(x => x.moneda === mon && x.fecha <= f).sort((a, b) => b.fecha < a.fecha ? -1 : 1)[0]; return t ? +t.tasa : 0; };
+const pct = v => (Math.round(v * 10000) / 100) + '%';
 const puedeEscribir = () => S.yo && ['admin', 'contador', 'auxiliar'].includes(S.yo.rol);
 const esAdmin = () => S.yo?.rol === 'admin';
 
@@ -80,7 +84,7 @@ function cedulaValida(c) { // algoritmo de la JCE (Luhn)
 const docValido = d => d.length === 9 ? rncValido(d) : d.length === 11 ? cedulaValida(d) : false;
 const TIPOS_606 = { 1: 'Gastos de personal', 2: 'Gastos por trabajos, suministros y servicios', 3: 'Arrendamientos', 4: 'Gastos de activos fijos', 5: 'Gastos de representación', 6: 'Otras deducciones admitidas', 7: 'Gastos financieros', 8: 'Gastos extraordinarios', 9: 'Compras y gastos que forman parte del costo de venta', 10: 'Adquisiciones de activos', 11: 'Gastos de seguros' };
 const FORMAS_PAGO = { 1: 'Efectivo', 2: 'Cheque / transferencia / depósito', 3: 'Tarjeta crédito/débito', 4: 'Compra a crédito', 5: 'Permuta', 6: 'Nota de crédito', 7: 'Mixto' };
-const RET_ISR = { 1: 'Alquileres (10%)', 2: 'Honorarios por servicios (10%)', 3: 'Otras rentas (10%)', 4: 'Otras rentas presuntas (2%)', 5: 'Intereses a personas jurídicas', 6: 'Intereses a personas físicas', 7: 'Proveedores del Estado', 8: 'Juegos telefónicos' };
+const RET_ISR = { 1: 'Alquileres', 2: 'Honorarios por servicios', 3: 'Otras rentas', 4: 'Otras rentas presuntas (2%)', 5: 'Intereses a personas jurídicas', 6: 'Intereses a personas físicas', 7: 'Proveedores del Estado', 8: 'Juegos telefónicos' };
 const TIPO_INGRESO = { 1: 'Ingresos por operaciones', 2: 'Ingresos financieros', 3: 'Ingresos extraordinarios', 4: 'Arrendamientos', 5: 'Venta de activo depreciable', 6: 'Otros ingresos' };
 const opts = (o, sel) => Object.entries(o).map(([k, v]) => `<option value="${k}" ${String(sel) === k ? 'selected' : ''}>${k} — ${esc(v)}</option>`).join('');
 
@@ -170,7 +174,7 @@ async function iniciar2() {
 }
 
 async function cargarMaestros() {
-  const [cu, su, ba, sp, cl, pr, em] = await Promise.all([
+  const [cu, su, ba, sp, cl, pr, em, ta, tc] = await Promise.all([
     q(sb.from('cuentas').select('*').order('codigo')),
     q(sb.from('sucursales').select('*').order('id')),
     q(sb.from('cuentas_bancarias').select('*').order('nombre')),
@@ -178,8 +182,10 @@ async function cargarMaestros() {
     q(sb.from('clientes').select('*').order('nombre')),
     q(sb.from('cuentas_predeterminadas').select('*')),
     q(sb.from('empresa').select('*').maybeSingle()),
+    q(sb.from('tasas').select('*')).catch(() => []),
+    q(sb.from('tasas_cambio').select('*').order('fecha', { ascending: false }).limit(400)).catch(() => []),
   ]);
-  Object.assign(S, { cuentas: cu, sucursales: su, bancos: ba, suplidores: sp, clientes: cl, empresa: em || {} });
+  Object.assign(S, { cuentas: cu, sucursales: su, bancos: ba, suplidores: sp, clientes: cl, empresa: em || {}, tasas: ta, cambio: tc });
   S.pred = Object.fromEntries(pr.map(p => [p.clave, p.cuenta_id]));
 }
 
@@ -224,6 +230,7 @@ function vencimientos() {
     ['TSS (nómina)', tercerHabil(), 'Seguridad social del mes'],
     ['IR-17', habil(10), 'Retenciones de ISR a suplidores y asalariados (IR-3)'],
     ['Formato 606', habil(15), 'Compras de bienes y servicios'],
+    ['Formato 609', habil(15), 'Solo si hubo pagos al exterior'],
     ['Anticipo ISR', habil(15), 'Si aplica a la empresa'],
     ['IT-1', habil(20), 'Declaración y pago del ITBIS'],
   ].map(([n, d, t]) => ({ n, f: f(d), t, d }));
@@ -308,6 +315,9 @@ function formCompra() {
       <div class="f"><label for="cItbis">ITBIS facturado <a href="#" id="c18">18%</a></label><input id="cItbis" class="n" inputmode="decimal" value="0.00"></div>
       <div class="f"><label for="cFp">Forma de pago</label><select id="cFp">${opts(FORMAS_PAGO, 4)}</select></div>
     </div>
+    <div class="g4"><div class="f"><label for="cMon">Moneda de la factura</label><select id="cMon"><option>DOP</option><option>USD</option><option>EUR</option></select></div>
+      <div class="f" id="wTc" style="display:none"><label for="cTc">Tasa de cambio</label><input id="cTc" class="n tc" inputmode="decimal"></div>
+      <div class="f" id="wTcH" style="display:none;grid-column:span 2"><div class="note" style="margin:22px 0 0">Escriba los montos en la moneda de la factura. El sistema los convierte a pesos para el 606 y la contabilidad, y guarda la deuda en la moneda original.</div></div></div>
     <div class="card" style="margin:4px 0 12px;padding:14px">
       <div class="g3">
         <div class="f"><label class="chk"><input type="checkbox" id="cMixto"> Uso mixto: ITBIS sujeto a proporcionalidad (Art. 349)</label><div class="hint">Marque en gastos comunes (luz, alquiler, mantenimiento) porque la farmacia vende exento y gravado.</div></div>
@@ -330,19 +340,20 @@ function formCompra() {
   const sup = () => { const v = $('#cSup').value; const r = v.split(' — ')[0].trim(); return S.suplidores.find(s => s.rnc_cedula === r) || S.suplidores.find(s => s.nombre.toLowerCase() === v.toLowerCase()); };
   const reglas = () => {
     const s = sup(), n = ncfInfo($('#cNcf').value), serv = num($('#cServ').value), it = num($('#cItbis').value), tipo = $('#cSrvPF').value;
+    const fe = $('#cFecha').value, tA = tasa('isr_ret_alquiler_pf', fe), tH = tasa('isr_ret_servicios_pf', fe), t2 = tasa('isr_ret_presunta', fe), t30 = tasa('itbis_ret_pj_servicios', fe);
     const box = $('#hRet');
     if (!s || !n.ok) { box.className = 'note'; box.textContent = 'Elija el suplidor y el NCF para ver la regla de retención que aplica.'; return; }
     let txt = '', rIt = 0, rIsr = 0, tRet = '';
     if (s.tipo_id === 2) { // persona física
       if (serv > 0 || tipo) {
         rIt = it; txt = 'Persona física que presta servicios: se retiene el 100% del ITBIS (Norma 02-05). ';
-        if (tipo === 'alq') { rIsr = r2(serv * 0.10); tRet = '1'; txt += 'Alquiler: retener 10% de ISR (Art. 309 Código Tributario).'; }
-        else if (tipo === 'otro') { rIsr = r2(serv * 0.02); tRet = '4'; txt += 'Otros servicios no profesionales: retener 2% de ISR (Norma 07-2007).'; }
-        else { rIsr = r2(serv * 0.10); tRet = '2'; txt += 'Honorarios profesionales: retener 10% de ISR (Art. 309).'; }
+        if (tipo === 'alq') { rIsr = r2(serv * tA); tRet = '1'; txt += `Alquiler: retener ${pct(tA)} de ISR (Art. 309; Ley 30-26 desde 1/7/2026).`; }
+        else if (tipo === 'otro') { rIsr = r2(serv * t2); tRet = '4'; txt += `Otros servicios no profesionales: retener ${pct(t2)} de ISR (Norma 07-2007).`; }
+        else { rIsr = r2(serv * tH); tRet = '2'; txt += `Honorarios profesionales: retener ${pct(tH)} de ISR (Art. 309; Ley 30-26 desde 1/7/2026).`; }
       } else txt = 'Persona física vendiendo bienes: normalmente no lleva retención.';
     } else { // persona jurídica
       if (n.e) txt = 'Empresa emisora electrónica facturando con e-CF: NO se retiene ITBIS (Norma General 02-2026, vigente desde 16/09/2026). Las retenciones de ISR que correspondan siguen igual.';
-      else if (tipo === 'prof') { rIt = r2(it * 0.30); txt = 'Empresa con NCF tradicional por servicios profesionales liberales: retener 30% del ITBIS (Norma 02-05).'; }
+      else if (tipo === 'prof') { rIt = r2(it * t30); txt = 'Empresa con NCF tradicional por servicios profesionales liberales: retener 30% del ITBIS (Norma 02-05).'; }
       else txt = 'Empresa: por regla general no se retiene ISR. Si son servicios profesionales con NCF tradicional (serie B), elija "Honorarios profesionales" para retener 30% del ITBIS.';
     }
     box.className = 'note' + (rIt || rIsr ? ' w' : '');
@@ -378,7 +389,10 @@ function formCompra() {
   $('#cFecha').addEventListener('change', () => { if (!$('#cVence').value || $('#cVence').dataset.auto) venceAuto(); });
   $('#cVence').addEventListener('change', () => delete $('#cVence').dataset.auto);
   $('#cSup').addEventListener('change', chSup); $('#cNcf').addEventListener('input', chNcf);
-  $('#cSrvPF').onchange = reglas;
+  $('#cSrvPF').onchange = reglas; $('#cFecha').addEventListener('change', reglas);
+  const chMon = () => { const mo = $('#cMon').value, ext = mo !== 'DOP'; $('#wTc').style.display = $('#wTcH').style.display = ext ? '' : 'none';
+    if (ext && !num($('#cTc').value)) $('#cTc').value = tasaCambio(mo, $('#cFecha').value) || ''; };
+  $('#cMon').onchange = chMon;
   $('#nuevoSup').onclick = ev => { ev.preventDefault(); formSuplidor(null, s => { formCompra(); setTimeout(() => { $('#cSup').value = s.rnc_cedula + ' — ' + s.nombre; chSup(); }, 50); }); };
   $('#c18').onclick = ev => { ev.preventDefault(); $('#cItbis').value = m((num($('#cBien').value) + num($('#cServ').value)) * ITBIS); totales(); reglas(); };
   $$('input.n', md).forEach(i => { i.addEventListener('input', totales); i.addEventListener('blur', () => { i.value = m(num(i.value)); totales(); }); });
@@ -400,8 +414,12 @@ function formCompra() {
       itbis_facturado: it, itbis_llevado_costo: costo, itbis_proporcionalidad: $('#cMixto').checked ? r2(it - costo) : 0,
       itbis_retenido: num($('#cRitbis').value), isr_retenido: num($('#cRisr').value), tipo_retencion_isr: $('#cTret').value ? +$('#cTret').value : null,
       isc: num($('#cIsc').value), otros_impuestos: num($('#cOtrosI').value), propina_legal: num($('#cProp').value),
-      forma_pago: +$('#cFp').value, descripcion: $('#cDesc').value.trim() || null,
+      forma_pago: +$('#cFp').value, descripcion: $('#cDesc').value.trim() || null, moneda: $('#cMon').value, tasa_cambio: 1,
     };
+    if (p.moneda !== 'DOP') {
+      const tc = parseFloat(String($('#cTc').value).replace(/,/g, '')); if (!(tc > 0)) return toast('Indique la tasa de cambio.', 'e');
+      p.tasa_cambio = tc; for (const k of ['monto_bienes', 'monto_servicios', 'itbis_facturado', 'itbis_llevado_costo', 'itbis_proporcionalidad', 'itbis_retenido', 'isr_retenido', 'isc', 'otros_impuestos', 'propina_legal']) p[k] = r2(p[k] * tc);
+    }
     if (p.monto_bienes + p.monto_servicios <= 0) return toast('Indique el monto en bienes o servicios.', 'e');
     if (p.isr_retenido > 0 && !p.tipo_retencion_isr) return toast('Indique el tipo de retención de ISR.', 'e');
     $('#cGuardar').disabled = true;
@@ -441,6 +459,7 @@ function formSuplidor(s, alGuardar) {
     <div class="g2"><div class="f"><label for="sCta">Cuenta de gasto/compra por defecto</label><input id="sCta" list="dlG2" value="${esc(cuentaTxt(cuentaPorId(s?.cuenta_gasto_id)))}"><div class="hint">Ej. 1201 Inventario para droguerías; 6002-05 para la luz.</div></div>
     <div class="f"><label for="sCxp">Cuenta por pagar (solo si no es la general)</label><input id="sCxp" list="dlCxp" value="${esc(cuentaTxt(cuentaPorId(s?.cuenta_cxp_id)))}"><div class="hint">Ej. 2755 para Almacenes Gurabo (relacionada).</div></div></div>
     <label class="chk f"><input type="checkbox" id="sEcf" ${s?.es_emisor_electronico ? 'checked' : ''}> Es emisor electrónico (factura con e-CF)</label>
+    <div class="g2"><label class="chk f"><input type="checkbox" id="sRel" ${s?.es_relacionada ? 'checked' : ''}> Parte relacionada (DIOR)</label><div class="f"><input id="sRelT" placeholder="Tipo de vínculo (ej. mismo accionista)" value="${esc(s?.relacion)}"></div></div>
     ${s ? `<label class="chk f"><input type="checkbox" id="sAct" ${s.activo ? 'checked' : ''}> Activo</label>` : ''}`,
     '<button class="btn p" id="sOk">Guardar</button>', { sm: 0 });
   const chk = () => { const r = $('#sRnc').value.replace(/\D/g, ''); const h = $('#hRnc');
@@ -455,7 +474,7 @@ function formSuplidor(s, alGuardar) {
     if ($('#sCxp').value.trim() && !x) return toast('Cuenta por pagar no válida', 'e');
     if (!$('#sNom').value.trim()) return toast('Indique el nombre', 'e');
     const p = { rnc_cedula: r, tipo_id: r.length === 11 ? 2 : 1, nombre: $('#sNom').value.trim(), telefono: $('#sTel').value.trim() || null, correo: $('#sMail').value.trim() || null,
-      dias_credito: +$('#sDias').value || 0, cuenta_gasto_id: g?.id || null, cuenta_cxp_id: x?.id || null, es_emisor_electronico: $('#sEcf').checked };
+      dias_credito: +$('#sDias').value || 0, cuenta_gasto_id: g?.id || null, cuenta_cxp_id: x?.id || null, es_emisor_electronico: $('#sEcf').checked, es_relacionada: $('#sRel').checked, relacion: $('#sRelT').value.trim() || null };
     if (s) p.activo = $('#sAct').checked;
     try {
       const row = s ? (await q(sb.from('suplidores').update(p).eq('id', s.id).select()))[0] : (await q(sb.from('suplidores').insert(p).select()))[0];
@@ -467,12 +486,13 @@ function formCliente(c, alGuardar) {
   modal(c ? 'Editar cliente' : 'Nuevo cliente', `<div class="g2"><div class="f"><label for="kRnc">RNC o cédula</label><input id="kRnc" inputmode="numeric" value="${esc(c?.rnc_cedula)}"></div>
     <div class="f"><label for="kNom">Nombre</label><input id="kNom" value="${esc(c?.nombre)}"></div></div>
     <label class="chk f"><input type="checkbox" id="kArs" ${c?.es_ars ? 'checked' : ''}> Es una ARS (las ventas a crédito van a Cuentas por cobrar ARS)</label>
+    <div class="g2"><div class="f"><label for="kDias">Días de crédito</label><input id="kDias" type="number" min="0" value="${c?.dias_credito ?? 30}"></div><div class="f"><label class="chk" style="margin-top:24px"><input type="checkbox" id="kRel" ${c?.es_relacionada ? 'checked' : ''}> Parte relacionada</label></div></div>
     ${c ? `<label class="chk f"><input type="checkbox" id="kAct" ${c.activo ? 'checked' : ''}> Activo</label>` : ''}`, '<button class="btn p" id="kOk">Guardar</button>', { sm: 1 });
   $('#kOk').onclick = async () => {
     const r = $('#kRnc').value.replace(/\D/g, '') || null;
     if (r && r.length !== 9 && r.length !== 11) return toast('RNC de 9 o cédula de 11 dígitos', 'e');
     if (!$('#kNom').value.trim()) return toast('Indique el nombre', 'e');
-    const p = { rnc_cedula: r, tipo_id: r ? (r.length === 11 ? 2 : 1) : null, nombre: $('#kNom').value.trim(), es_ars: $('#kArs').checked };
+    const p = { rnc_cedula: r, tipo_id: r ? (r.length === 11 ? 2 : 1) : null, nombre: $('#kNom').value.trim(), es_ars: $('#kArs').checked, dias_credito: +$('#kDias').value || 0, es_relacionada: $('#kRel').checked };
     if (c) p.activo = $('#kAct').checked;
     try { const row = c ? (await q(sb.from('clientes').update(p).eq('id', c.id).select()))[0] : (await q(sb.from('clientes').insert(p).select()))[0];
       await cargarMaestros(); cerrarModal(); toast('Cliente guardado.'); alGuardar?.(row); } catch (e) { err(e); }
@@ -493,7 +513,7 @@ VISTAS.cxp = async main => {
     f = (f || '').toLowerCase(); const rows = data.filter(c => !f || (c.suplidor + ' ' + c.ncf + ' ' + c.rnc_cedula).toLowerCase().includes(f));
     $('#lC').innerHTML = rows.length ? `<div class="tbl"><table class="stack"><thead><tr><th>Suplidor</th><th>NCF</th><th>Fecha</th><th>Vence</th><th>Antigüedad</th><th class="n">Neto</th><th class="n">Pagado</th><th class="n">Saldo</th><th></th></tr></thead><tbody>
       ${rows.map(c => `<tr><td>${esc(c.suplidor)}</td><td>${esc(c.ncf)}</td><td>${fdate(c.fecha_comprobante)}</td><td>${fdate(c.vence)}</td><td>${c.dias_vencida > 0 ? `<span class="pill ${c.dias_vencida > 30 ? 'b' : 'w'}">${c.dias_vencida} días</span>` : '<span class="pill">Al día</span>'}</td>
-        <td class="n">${m(c.monto_neto)}</td><td class="n">${m(c.pagado)}</td><td class="n"><b>${m(c.saldo)}</b></td><td>${puedeEscribir() ? `<button class="btn s p" data-p="${c.compra_id}">Pagar</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No hay facturas pendientes de pago.</div>';
+        <td class="n">${m(c.monto_neto)}</td><td class="n">${m(c.pagado)}</td><td class="n"><b>${m(c.saldo)}</b>${c.moneda && c.moneda !== 'DOP' ? `<div class="hint">${esc(c.moneda)} ${m(c.saldo_moneda)}</div>` : ''}</td><td>${puedeEscribir() ? `<button class="btn s p" data-p="${c.compra_id}">Pagar</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No hay facturas pendientes de pago.</div>';
     $$('[data-p]', main).forEach(b => b.onclick = () => formPago(data.find(c => c.compra_id === +b.dataset.p)));
   };
   pinta(); $('#bC').oninput = e => pinta(e.target.value);
@@ -501,18 +521,31 @@ VISTAS.cxp = async main => {
 };
 function formPago(c) {
   if (!S.bancos.filter(b => b.activa).length) return toast('Primero registre una cuenta bancaria o caja en "Bancos y caja".', 'e');
-  modal('Registrar pago a suplidor', `<p><b>${esc(c.suplidor)}</b> · ${esc(c.ncf)} · saldo RD$ ${m(c.saldo)}</p>
+  const ext = c.moneda && c.moneda !== 'DOP';
+  modal('Registrar pago a suplidor', `<p><b>${esc(c.suplidor)}</b> · ${esc(c.ncf)} · saldo RD$ ${m(c.saldo)}${ext ? ` · <b>${esc(c.moneda)} ${m(c.saldo_moneda)}</b> (tasa factura ${c.tasa_cambio})` : ''}</p>
     <div class="g2"><div class="f"><label for="pBco">Pagado desde</label><select id="pBco">${S.bancos.filter(b => b.activa).map(b => `<option value="${b.id}">${esc(b.nombre)}</option>`).join('')}</select></div>
     <div class="f"><label for="pFec">Fecha</label><input id="pFec" type="date" value="${hoy()}"></div>
-    <div class="f"><label for="pMon">Monto</label><input id="pMon" class="n" value="${m(c.saldo)}"></div>
-    <div class="f"><label for="pMet">Método</label><select id="pMet"><option value="transferencia">Transferencia</option><option value="cheque">Cheque</option><option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option></select></div></div>
+    <div class="f"><label for="pMon" id="lpMon">Monto</label><input id="pMon" class="n" value="${m(ext ? c.saldo_moneda : c.saldo)}"></div>
+    <div class="f"><label for="pMet">Método</label><select id="pMet"><option value="transferencia">Transferencia</option><option value="cheque">Cheque</option><option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option></select></div>
+    <div class="f" id="wpTc"><label for="pTc">Tasa de cambio del pago</label><input id="pTc" class="n"></div></div>
     <div class="f"><label for="pRef">Referencia (núm. de cheque o transferencia)</label><input id="pRef"></div>
+    <label class="chk f"><input type="checkbox" id="pItf" checked> Registrar el impuesto de <span id="pItfT"></span> a cheques y transferencias (lo descuenta el banco)</label>
     <div class="note">Pagos en efectivo de más de RD$ 50,000 pueden no ser aceptados como gasto deducible por la DGII: prefiera transferencia o cheque.</div>`,
     '<button class="btn p" id="pOk">Registrar pago</button>', { sm: 1 });
+  const banco = () => S.bancos.find(b => b.id === +$('#pBco').value);
+  const upd = () => { const b = banco(), mon = ext ? c.moneda : (b.moneda !== 'DOP' ? b.moneda : null);
+    $('#wpTc').style.display = mon ? '' : 'none'; $('#lpMon').textContent = mon ? `Monto en ${mon}` : 'Monto';
+    if (mon && !num($('#pTc').value)) $('#pTc').value = tasaCambio(mon, $('#pFec').value) || '';
+    const ap = b.tipo === 'banco' && ['cheque', 'transferencia'].includes($('#pMet').value); $('#pItf').checked = ap; $('#pItf').disabled = !ap;
+    $('#pItfT').textContent = pct(tasa('itf', $('#pFec').value)); };
+  $('#pBco').onchange = upd; $('#pMet').onchange = upd; $('#pFec').onchange = upd; upd();
   $('#pOk').onclick = async () => {
     const monto = num($('#pMon').value); if (monto <= 0) return toast('Monto inválido', 'e');
+    const mon = $('#wpTc').style.display !== 'none', tc = parseFloat(String($('#pTc').value).replace(/,/g, ''));
+    if (mon && !(tc > 0)) return toast('Indique la tasa de cambio.', 'e');
     $('#pOk').disabled = true;
-    try { await rpc('registrar_pago', { p_compra: c.compra_id, p_cuenta_bancaria: +$('#pBco').value, p_fecha: $('#pFec').value, p_monto: monto, p_metodo: $('#pMet').value, p_referencia: $('#pRef').value });
+    try { await rpc('registrar_pago', { p_compra: c.compra_id, p_cuenta_bancaria: +$('#pBco').value, p_fecha: $('#pFec').value, p_monto: mon ? r2(monto * tc) : monto, p_metodo: $('#pMet').value, p_referencia: $('#pRef').value,
+        p_monto_moneda: mon ? monto : null, p_tasa: mon ? tc : null, p_itf: $('#pItf').checked });
       toast('Pago registrado.'); cerrarModal(); render(); } catch (e) { err(e); $('#pOk').disabled = false; }
   };
 }
@@ -599,7 +632,7 @@ VISTAS.bancos = async main => {
   const activas = S.bancos.filter(b => b.activa);
   const saldos = await Promise.all(activas.map(b => rpc('saldo_libros_banco', { p_cuenta_bancaria: b.id, p_corte: fin() })));
   main.innerHTML = `<div class="tool"><span class="muted">Saldos en libros al ${fdate(fin())}</span><span class="sp"></span>${esAdmin() ? '<button class="btn" id="nB">+ Cuenta bancaria o caja</button>' : ''}${puedeEscribir() && activas.length ? '<button class="btn p" id="nM">+ Movimiento</button>' : ''}</div>
-    ${activas.length ? `<div class="kpis">${activas.map((b, i) => `<div class="kpi"><span>${esc(b.nombre)}${b.ultimos_digitos ? ' ··' + esc(b.ultimos_digitos) : ''}</span><b>${m(saldos[i])}</b><span>${esc(cuentaTxt(cuentaPorId(b.cuenta_contable_id)))}</span></div>`).join('')}</div>` : '<div class="note w">Aún no hay cuentas bancarias registradas. La administradora debe crearlas (ej. "BHD 2001" ligada a la cuenta 1001-10).</div>'}
+    ${activas.length ? `<div class="kpis">${activas.map((b, i) => `<div class="kpi"><span>${esc(b.nombre)}${b.ultimos_digitos ? ' ··' + esc(b.ultimos_digitos) : ''}${b.moneda !== 'DOP' ? ' · ' + esc(b.moneda) + ' (en RD$)' : ''}</span><b>${m(saldos[i])}</b><span>${esc(cuentaTxt(cuentaPorId(b.cuenta_contable_id)))}</span></div>`).join('')}</div>` : '<div class="note w">Aún no hay cuentas bancarias registradas. La administradora debe crearlas (ej. "BHD 2001" ligada a la cuenta 1001-10).</div>'}
     <div class="tabs"><button class="on" data-t="m">Movimientos del mes</button><button data-t="c">Conciliación bancaria</button></div><div id="bt"></div>`;
   $('#nB')?.addEventListener('click', formBanco); $('#nM')?.addEventListener('click', formMovimiento);
   const tab = async t => {
@@ -640,11 +673,13 @@ function formBanco() {
     <div class="g2"><div class="f"><label for="bNom">Nombre</label><input id="bNom" placeholder="BHD 2001"></div><div class="f"><label for="bTipo">Tipo</label><select id="bTipo"><option value="banco">Banco</option><option value="caja">Caja</option></select></div>
     <div class="f"><label for="bBco">Banco</label><input id="bBco" placeholder="BHD, Popular…"></div><div class="f"><label for="bDig">Últimos 4 dígitos</label><input id="bDig" maxlength="4" inputmode="numeric"></div></div>
     <div class="f"><label for="bCta">Cuenta contable</label><input id="bCta" list="dlBk"><div class="hint">Ej. 1001-10 Bco BHD, 1001-11 Bco Popular, 101 Caja General.</div></div>
-    <div class="f"><label for="bSuc">Sucursal (opcional)</label><select id="bSuc"><option value="">Ambas</option>${S.sucursales.map(s => `<option value="${s.id}">${esc(s.nombre)}</option>`).join('')}</select></div>`, '<button class="btn p" id="bOk">Guardar</button>', { sm: 1 });
+    <div class="g2"><div class="f"><label for="bSuc">Sucursal (opcional)</label><select id="bSuc"><option value="">Ambas</option>${S.sucursales.map(s => `<option value="${s.id}">${esc(s.nombre)}</option>`).join('')}</select></div>
+    <div class="f"><label for="bMon">Moneda</label><select id="bMon"><option>DOP</option><option>USD</option><option>EUR</option></select><div class="hint">Para dólares, use una cuenta contable en US$ (grupo 1002).</div></div></div>`, '<button class="btn p" id="bOk">Guardar</button>', { sm: 1 });
   $('#bOk').onclick = async () => {
     const c = cuentaDeTexto($('#bCta').value); if (!c) return toast('Elija la cuenta contable de la lista', 'e');
     if (!$('#bNom').value.trim()) return toast('Indique el nombre', 'e');
-    try { await q(sb.from('cuentas_bancarias').insert({ nombre: $('#bNom').value.trim(), tipo: $('#bTipo').value, banco: $('#bBco').value.trim() || null, ultimos_digitos: $('#bDig').value.trim() || null, cuenta_contable_id: c.id, sucursal_id: $('#bSuc').value ? +$('#bSuc').value : null }));
+    try { await q(sb.from('cuentas_bancarias').insert({ nombre: $('#bNom').value.trim(), tipo: $('#bTipo').value, banco: $('#bBco').value.trim() || null, ultimos_digitos: $('#bDig').value.trim() || null, cuenta_contable_id: c.id, sucursal_id: $('#bSuc').value ? +$('#bSuc').value : null, moneda: $('#bMon').value }));
+      if ($('#bMon').value !== 'DOP' && c.moneda !== $('#bMon').value) await q(sb.from('cuentas').update({ moneda: $('#bMon').value }).eq('id', c.id));
       cerrarModal(); toast('Cuenta creada.'); render(); } catch (e) { err(e); }
   };
 }
@@ -655,16 +690,24 @@ function formMovimiento() {
     <div class="f"><label for="mT">Tipo</label><select id="mT"><option value="deposito">Depósito</option><option value="retiro">Retiro / pago</option><option value="transferencia_entrada">Transferencia recibida</option><option value="transferencia_salida">Transferencia enviada</option><option value="cargo_bancario">Cargo o comisión bancaria</option><option value="interes">Interés ganado</option></select></div>
     <div class="f"><label for="mF">Fecha</label><input id="mF" type="date" value="${hoy()}"></div><div class="f"><label for="mM">Monto</label><input id="mM" class="n" value="0.00"></div>
     <div class="f"><label for="mS">Sucursal</label><select id="mS">${S.sucursales.map(s => `<option value="${s.id}" ${s.id === sucDef ? 'selected' : ''}>${esc(s.nombre)}</option>`).join('')}</select></div><div class="f"><label for="mR">Referencia</label><input id="mR"></div></div>
+    <div class="g2" id="wmTc" style="display:none"><div class="f"><label for="mTc">Tasa de cambio</label><input id="mTc" class="n"></div><div class="hint" style="margin-top:26px">El monto se escribe en la moneda de la cuenta.</div></div>
     <div class="f"><label for="mD">Descripción</label><input id="mD"></div>
-    <div class="f"><label for="mC">Contrapartida (cuenta)</label><input id="mC" list="dlMv"><div class="hint" id="hMc">Depósito de ventas en efectivo: 101 Caja General. Liquidación de tarjetas: 11102 Cardnet. Impuesto 0.15%: 6007-02.</div></div>`,
+    <div class="f"><label for="mC">Contrapartida (cuenta)</label><input id="mC" list="dlMv"><div class="hint" id="hMc">Depósito de ventas en efectivo: 101 Caja General. Liquidación de tarjetas: 11102 Cardnet.</div></div>
+    <label class="chk f" id="wmItf" style="display:none"><input type="checkbox" id="mItf" checked> Registrar el impuesto de 0.20% (transferencia a terceros; desmarque si es entre cuentas propias)</label>`,
     '<button class="btn p" id="mOk">Registrar</button>', { sm: 0 });
-  $('#mT').onchange = () => { const t = $('#mT').value; $('#hMc').textContent = t === 'cargo_bancario' ? 'Vacío = 6007-01 Cargos bancarios. Para el impuesto de 0.15% use 6007-02.' : t === 'interes' ? 'Vacío = 4601 Intereses.' : 'Depósito de ventas en efectivo: 101 Caja General. Liquidación de tarjetas: 11102 Cardnet.'; };
+  const updM = () => { const t = $('#mT').value, b = S.bancos.find(x => x.id === +$('#mB').value);
+    $('#hMc').textContent = t === 'cargo_bancario' ? 'Vacío = 6007-01 Cargos bancarios. Para el impuesto a cheques y transferencias use 6007-02.' : t === 'interes' ? 'Vacío = 4601 Intereses.' : 'Depósito de ventas en efectivo: 101 Caja General. Liquidación de tarjetas: 11102 Cardnet.';
+    $('#wmItf').style.display = ['retiro', 'transferencia_salida'].includes(t) && b?.tipo === 'banco' ? '' : 'none';
+    $('#wmTc').style.display = b && b.moneda !== 'DOP' ? '' : 'none'; if (b && b.moneda !== 'DOP' && !num($('#mTc').value)) $('#mTc').value = tasaCambio(b.moneda, $('#mF').value) || ''; };
+  $('#mT').onchange = updM; $('#mB').onchange = updM; updM();
   $('#mOk').onclick = async () => {
     const t = $('#mT').value, c = $('#mC').value.trim() ? cuentaDeTexto($('#mC').value) : null;
     if ($('#mC').value.trim() && !c) return toast('Contrapartida no válida', 'e');
     if (!c && !['cargo_bancario', 'interes'].includes(t)) return toast('Indique la cuenta contrapartida', 'e');
-    const p = { cuenta_bancaria_id: +$('#mB').value, sucursal_id: +$('#mS').value, fecha: $('#mF').value, tipo: t, monto: num($('#mM').value), referencia: $('#mR').value, descripcion: $('#mD').value.trim() || null, cuenta_contrapartida_id: c?.id || null };
+    const p = { cuenta_bancaria_id: +$('#mB').value, sucursal_id: +$('#mS').value, fecha: $('#mF').value, tipo: t, monto: num($('#mM').value), referencia: $('#mR').value, descripcion: $('#mD').value.trim() || null, cuenta_contrapartida_id: c?.id || null,
+      aplicar_itf: $('#wmItf').style.display !== 'none' && $('#mItf').checked };
     if (p.monto <= 0) return toast('Monto inválido', 'e');
+    if ($('#wmTc').style.display !== 'none') { const tc = parseFloat(String($('#mTc').value).replace(/,/g, '')); if (!(tc > 0)) return toast('Indique la tasa de cambio.', 'e'); p.monto_moneda = p.monto; p.tasa_cambio = tc; p.monto = r2(p.monto * tc); }
     try { await rpc('registrar_movimiento', { p }); cerrarModal(); toast('Movimiento registrado.'); render(); } catch (e) { err(e); }
   };
 }
@@ -693,13 +736,13 @@ async function anular(id) {
 }
 VISTAS.asientos = async main => {
   const data = await q(filtroSuc(sb.from('asientos').select('*, asiento_lineas(debito)').gte('fecha', ini()).lte('fecha', fin())).order('numero', { ascending: false }));
-  main.innerHTML = `<div class="tool"><select id="aO" style="width:auto"><option value="">Todos los orígenes</option>${['manual', 'compra', 'pago', 'venta', 'banco', 'apertura', 'cierre'].map(o => `<option>${o}</option>`).join('')}</select><input type="search" id="aQ" placeholder="Buscar descripción"><span class="sp"></span>${puedeEscribir() ? '<button class="btn p" id="aN">+ Asiento manual</button>' : ''}</div><div id="aL"></div>`;
+  main.innerHTML = `<div class="tool"><select id="aO" style="width:auto"><option value="">Todos los orígenes</option>${['manual', 'compra', 'pago', 'venta', 'cobro', 'banco', 'caja_chica', 'nomina', 'impuesto', 'exterior', 'depreciacion', 'activo', 'costo_ventas', 'revaluacion', 'apertura', 'cierre'].map(o => `<option>${o}</option>`).join('')}</select><input type="search" id="aQ" placeholder="Buscar descripción"><span class="sp"></span>${puedeEscribir() ? '<button class="btn p" id="aN">+ Asiento manual</button>' : ''}</div><div id="aL"></div>`;
   const pinta = () => {
     const o = $('#aO').value, f = $('#aQ').value.toLowerCase();
     const rows = data.filter(a => (!o || a.origen === o) && (!f || a.descripcion.toLowerCase().includes(f)));
     $('#aL').innerHTML = rows.length ? `<div class="tbl"><table class="stack"><thead><tr><th>Núm.</th><th>Fecha</th><th>Suc.</th><th>Descripción</th><th>Origen</th><th class="n">Monto</th><th>Estado</th><th></th></tr></thead><tbody>
       ${rows.map(a => `<tr><td>${a.numero}</td><td>${fdate(a.fecha)}</td><td>${sucNombre(a.sucursal_id)}</td><td>${esc(a.descripcion)}</td><td>${esc(a.origen)}</td><td class="n">${m(a.asiento_lineas.reduce((s, x) => s + +x.debito, 0))}</td>
-        <td>${a.estado === 'anulado' ? '<span class="pill b">Anulado</span>' : '<span class="pill">OK</span>'}</td><td><button class="btn s" data-as="${a.id}">Ver</button> ${a.estado === 'contabilizado' && puedeEscribir() && ['manual', 'banco', 'cierre', 'apertura'].includes(a.origen) ? `<button class="btn s d" data-an="${a.id}">Anular</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No hay asientos en este período.</div>';
+        <td>${a.estado === 'anulado' ? '<span class="pill b">Anulado</span>' : '<span class="pill">OK</span>'}</td><td><button class="btn s" data-as="${a.id}">Ver</button> ${a.estado === 'contabilizado' && puedeEscribir() && ['manual', 'banco', 'cierre', 'apertura', 'cobro', 'nomina', 'impuesto', 'exterior', 'depreciacion', 'costo_ventas', 'revaluacion'].includes(a.origen) ? `<button class="btn s d" data-an="${a.id}">Anular</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No hay asientos en este período.</div>';
     accionesAsiento($('#aL'));
   };
   pinta(); $('#aO').onchange = pinta; $('#aQ').oninput = pinta;
@@ -735,7 +778,7 @@ function formAsiento() {
 
 // ================= ESTADOS FINANCIEROS =================
 VISTAS.reportes = async main => {
-  main.innerHTML = `<div class="tabs"><button data-t="er" class="on">Estado de resultado</button><button data-t="bg">Balance general</button><button data-t="bz">Balanza de comprobación</button><button data-t="my">Libro mayor</button></div>
+  main.innerHTML = `<div class="tabs"><button data-t="er" class="on">Estado de resultado</button><button data-t="bg">Balance general</button><button data-t="bz">Balanza de comprobación</button><button data-t="my">Libro mayor</button><button data-t="fe">Flujo de efectivo</button></div>
     <div class="tool"><label for="rD" style="margin:0">Desde</label><input id="rD" type="date" value="${ini()}" style="width:auto"><label for="rH" style="margin:0">Hasta</label><input id="rH" type="date" value="${fin()}" style="width:auto"><span id="rExtra"></span><span class="sp"></span><button class="btn" id="rX">Exportar CSV</button><button class="btn" id="rP">Imprimir</button></div><div id="rR"></div>`;
   let tab = 'er', filas = [];
   $('#rP').onclick = () => window.print();
@@ -767,6 +810,15 @@ VISTAS.reportes = async main => {
         ${bz.map(x => `<tr><td>${esc(x.codigo)}</td><td>${esc(x.cuenta)}</td><td class="n">${m(x.saldo_inicial)}</td><td class="n">${m(x.debitos)}</td><td class="n">${m(x.creditos)}</td><td class="n">${m(x.saldo_final)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Sin movimientos</td></tr>'}
         <tr class="tot"><td colspan="3">Totales ${Math.abs(td - tc) < 0.01 ? '✓ cuadra' : '✗ NO CUADRA'}</td><td class="n">${m(td)}</td><td class="n">${m(tc)}</td><td></td></tr></tbody></table></div></div>`;
       filas = [['Codigo', 'Cuenta', 'Tipo', 'Saldo inicial', 'Debitos', 'Creditos', 'Saldo final'], ...bz.map(x => [x.codigo, x.cuenta, x.tipo, x.saldo_inicial, x.debitos, x.creditos, x.saldo_final])];
+    } else if (tab === 'fe') {
+      const fe = await rpc('flujo_efectivo', { p_desde: d, p_hasta: h, p_sucursal: S.suc });
+      const secs = ['Actividades de operación', 'Actividades de inversión', 'Actividades de financiamiento'];
+      const tot = s => fe.filter(x => x.seccion === s).reduce((a, x) => a + +x.monto, 0);
+      R.innerHTML = `<div class="card">${titulo(`Estado de flujo de efectivo (método indirecto) del ${fdate(d)} al ${fdate(h)}`)}<div class="tbl" style="max-height:none"><table>
+        ${secs.map(s => `<tr class="sec"><td colspan="2">${s}</td></tr>${fe.filter(x => x.seccion === s).map(x => `<tr><td>${x.codigo ? esc(x.codigo) + ' ' : ''}${esc(x.concepto)}</td><td class="n">${m(x.monto)}</td></tr>`).join('') || '<tr><td class="muted">Sin movimientos</td><td></td></tr>'}<tr class="tot"><td>Efectivo neto de ${s.toLowerCase().replace('actividades de ', '')}</td><td class="n">${m(tot(s))}</td></tr>`).join('')}
+        ${fe.filter(x => x.seccion === 'Resumen').map(x => `<tr class="tot"><td>${esc(x.concepto)}</td><td class="n">${m(x.monto)}</td></tr>`).join('')}</table></div>
+        <p class="hint">Las cuentas se clasifican en operación, inversión o financiamiento desde el Catálogo (campo "Flujo de efectivo"). Los asientos de cierre no se incluyen.</p></div>`;
+      filas = [['Seccion', 'Codigo', 'Concepto', 'Monto'], ...fe.map(x => [x.seccion, x.codigo, x.concepto, x.monto])];
     } else {
       const c = cuentaDeTexto($('#rC')?.value);
       if (!c) { R.innerHTML = '<div class="empty">Elija una cuenta para ver su libro mayor.</div>'; filas = []; return; }
@@ -780,6 +832,7 @@ VISTAS.reportes = async main => {
   $$('.tabs button', main).forEach(b => b.onclick = () => {
     tab = b.dataset.t; $$('.tabs button', main).forEach(x => x.classList.toggle('on', x === b));
     $('#rD').style.display = $('label[for=rD]').style.display = tab === 'bg' ? 'none' : '';
+    if (tab === 'fe' && $('#rD').value === ini()) $('#rD').value = `${S.anio}-01-01`;
     $('#rExtra').innerHTML = tab === 'my' ? `${datalistCuentas('dlMy')}<input id="rC" list="dlMy" placeholder="Cuenta…" style="width:280px">` : '';
     $('#rC')?.addEventListener('change', () => correr().catch(err)); correr().catch(err);
   });
@@ -841,15 +894,20 @@ function formCuenta(c) {
   modal(c ? `Editar cuenta ${c.codigo}` : 'Nueva cuenta', `${c ? '' : `<datalist id="dlPad">${S.cuentas.map(x => `<option value="${esc(cuentaTxt(x))}">`).join('')}</datalist>
     <div class="g2"><div class="f"><label for="ckC">Código</label><input id="ckC" placeholder="6002-32"></div><div class="f"><label for="ckP">Cuenta padre</label><input id="ckP" list="dlPad"><div class="hint">Hereda tipo y naturaleza del padre.</div></div></div>`}
     <div class="f"><label for="ckN">Nombre</label><input id="ckN" value="${esc(c?.nombre)}"></div>
+    <div class="g2"><div class="f"><label for="ckMo">Moneda</label><select id="ckMo">${['DOP', 'USD', 'EUR'].map(x => `<option ${x === (c?.moneda || 'DOP') ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+    <div class="f"><label for="ckFl">Flujo de efectivo</label><select id="ckFl">${[['', 'Automático'], ['efectivo', 'Efectivo'], ['resultado', 'Resultado'], ['operacion', 'Operación'], ['inversion', 'Inversión'], ['financiamiento', 'Financiamiento']].map(([k, n]) => `<option value="${k}" ${k === (c?.flujo || '') ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
+    <label class="chk f"><input type="checkbox" id="ckNd" ${c?.no_deducible ? 'checked' : ''}> Gasto no deducible para el ISR (se suma en la conciliación fiscal)</label>
+    <label class="chk f"><input type="checkbox" id="ckRe" ${c?.es_relacionada ? 'checked' : ''}> Cuenta con partes relacionadas (DIOR)</label>
     ${c ? `<label class="chk f"><input type="checkbox" id="ckA" ${c.activa ? 'checked' : ''}> Activa</label><label class="chk f"><input type="checkbox" id="ckM" ${c.acepta_movimiento ? 'checked' : ''}> Acepta movimientos (desmarque si es de agrupación)</label>` : ''}`,
     '<button class="btn p" id="ckOk">Guardar</button>', { sm: 1 });
   $('#ckOk').onclick = async () => {
     try {
-      if (c) await q(sb.from('cuentas').update({ nombre: $('#ckN').value.trim(), activa: $('#ckA').checked, acepta_movimiento: $('#ckM').checked }).eq('id', c.id));
+      const extra = { moneda: $('#ckMo').value, flujo: $('#ckFl').value || null, no_deducible: $('#ckNd').checked, es_relacionada: $('#ckRe').checked };
+      if (c) await q(sb.from('cuentas').update({ nombre: $('#ckN').value.trim(), activa: $('#ckA').checked, acepta_movimiento: $('#ckM').checked, ...extra }).eq('id', c.id));
       else {
         const p = cuentaDeTexto($('#ckP').value); if (!p) return toast('Elija la cuenta padre', 'e');
         if (!$('#ckC').value.trim() || !$('#ckN').value.trim()) return toast('Código y nombre son obligatorios', 'e');
-        await q(sb.from('cuentas').insert({ codigo: $('#ckC').value.trim(), nombre: $('#ckN').value.trim(), tipo: p.tipo, naturaleza: p.naturaleza, padre_codigo: p.codigo, nivel: p.nivel + 1, tipo_quickbooks: p.tipo_quickbooks }));
+        await q(sb.from('cuentas').insert({ codigo: $('#ckC').value.trim(), nombre: $('#ckN').value.trim(), tipo: p.tipo, naturaleza: p.naturaleza, padre_codigo: p.codigo, nivel: p.nivel + 1, tipo_quickbooks: p.tipo_quickbooks, ...extra, flujo: extra.flujo || p.flujo }));
         if (p.acepta_movimiento) await q(sb.from('cuentas').update({ acepta_movimiento: false }).eq('id', p.id));
       }
       cerrarModal(); toast('Cuenta guardada.'); render();
@@ -891,5 +949,8 @@ VISTAS.config = async main => {
     try { await rpc('cerrar_periodo', { p_anio: a, p_mes: mm, p_cerrar: !!c }); toast(c ? 'Período cerrado.' : 'Período reabierto.'); render(); } catch (e) { err(e); } });
 };
 
-iniciar();
+window.FJ = { sb, S, $, $$, esc, m, num, r2, pad, hoy, fdate, MESES, ini, fin, tasa, tasaCambio, pct, toast, err, q, rpc, descargar, csv, sucNombre, cuentaTxt, cuentaPorId,
+  cuentaDeTexto, hojas, datalistCuentas, ncfInfo, docValido, TIPOS_606, opts, modal, cerrarModal, confirmar, VISTAS, TITULOS, render, filtroSuc, etiquetaPeriodo,
+  puedeEscribir, esAdmin, cargarMaestros, verAsiento, accionesAsiento, ERRORES, vencimientos };
+setTimeout(iniciar, 0);
 }

@@ -92,7 +92,7 @@ tr.sec td{font-weight:700;background:#f8fbfa}
 .bars div.neg{background:var(--bad)}
 .dias{display:flex;gap:3px;font-size:10px;color:var(--muted)}
 .dias span{flex:1;text-align:center}
-.cols{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px}
+.cols{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px}.cols.eq{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px;flex-wrap:wrap}
 .tabs button{border:0;background:none;padding:10px 14px;cursor:pointer;font-weight:600;color:var(--muted);border-bottom:2px solid transparent}
 .tabs button.on{color:var(--brand);border-color:var(--acc)}
@@ -121,7 +121,7 @@ tr.sec td{font-weight:700;background:#f8fbfa}
   nav{position:fixed;left:0;top:0;width:250px;z-index:15;transform:translateX(-100%);transition:transform .2s}
   nav.open{transform:none}
   #menu{display:inline-flex}
-  .cols{grid-template-columns:1fr}
+  .cols,.cols.eq{grid-template-columns:1fr}
   main{padding:16px 14px 60px}
   header{padding:12px 14px}
 }
@@ -196,6 +196,7 @@ tr.sec td{font-weight:700;background:#f8fbfa}
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
-<script src="app.js"></script>
+<script src="app.js?v=3"></script>
+<script src="modulos.js?v=3"></script>
 </body>
 </html>
